@@ -108,15 +108,12 @@ esp_err_t Blufi::init() {
 
     // Start WiFi scan early to have results ready when user connects
     auto& wifi_manager = WifiManager::GetInstance();
-    if (!wifi_manager.IsInitialized() || !wifi_manager.IsConfigMode()) {
-        // start scan immediately
-        start_wifi_scan();
-    } else {
-        ESP_LOGE(BLUFI_TAG,
-                 "Blufi and WiFi hotspot network configuration cannot "
-                 "be used simultaneously.");
-        return ret;
+    if (wifi_manager.IsInitialized() && wifi_manager.IsConfigMode()) {
+        // Hotspot provisioning is active. BluFi only adds the BLE transport on top of
+        // the same APSTA interface, so both provisioning methods can run at once.
+        ESP_LOGW(BLUFI_TAG, "Hotspot config mode active, starting BluFi alongside it");
     }
+    start_wifi_scan();
 
 #if CONFIG_BT_CONTROLLER_ENABLED || !CONFIG_BT_NIMBLE_ENABLED
     ret = _controller_init();
@@ -694,17 +691,18 @@ bool Blufi::start_wifi_scan() {
     esp_err_t err = esp_wifi_get_mode(&current_mode);
 
     if (current_mode == WIFI_MODE_AP) {
-        // If in AP mode, temporarily switch to APSTA to allow scanning
-        ESP_LOGI(BLUFI_TAG, "WiFi in AP mode");
-        err = esp_wifi_set_mode(WIFI_MODE_STA);
+        // If in AP mode, temporarily switch to APSTA to allow scanning without
+        // tearing down the provisioning hotspot.
+        ESP_LOGI(BLUFI_TAG, "WiFi in AP mode, switching to APSTA for scan");
+        err = esp_wifi_set_mode(WIFI_MODE_APSTA);
         if (err != ESP_OK) {
-            ESP_LOGE(BLUFI_TAG, "Failed to set WiFi mode to STA: %s", esp_err_to_name(err));
+            ESP_LOGE(BLUFI_TAG, "Failed to set WiFi mode to APSTA: %s", esp_err_to_name(err));
             m_scan_in_progress = false;
             return false;
         }
         // Need to restart WiFi for mode change to take effect
         err = esp_wifi_start();
-        if (err != ESP_OK) {
+        if (err != ESP_OK && err != ESP_ERR_WIFI_STATE) {
             ESP_LOGE(BLUFI_TAG, "Failed to start WiFi after mode switch: %s", esp_err_to_name(err));
             m_scan_in_progress = false;
             return false;
