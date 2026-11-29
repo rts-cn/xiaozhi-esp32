@@ -185,7 +185,10 @@ void WifiBoard::StartWifiConfigMode() {
 
         Application::GetInstance().Alert(Lang::Strings::WIFI_CONFIG_MODE, hint.c_str(), "gear", Lang::Sounds::OGG_WIFICONFIG);
     });
-#elif CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING
+#endif
+
+// Allow BLE (BluFi) provisioning to run alongside the hotspot method.
+#if CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING
     auto &blufi = Blufi::GetInstance();
     // initialize esp-blufi protocol
     blufi.init();
