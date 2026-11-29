@@ -221,6 +221,15 @@ private:
             }
         });
 #endif
+
+        // Long press BOOT to (re)enter WiFi configuration mode at any time.
+        boot_button_.OnLongPress([this]() {
+            auto& app = Application::GetInstance();
+            if (app.GetDeviceState() != kDeviceStateWifiConfiguring) {
+                ESP_LOGI(TAG, "BOOT long press: entering WiFi config mode");
+                EnterWifiConfigMode();
+            }
+        });
     }
 
     void InitializeDisplay() {
