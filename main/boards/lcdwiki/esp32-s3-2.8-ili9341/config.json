@@ -1,0 +1,13 @@
+{
+    "manufacturer": "lcdwiki",
+    "type": "lcdwiki-es3c28p",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "lcdwiki-es3c28p",
+            "sdkconfig_append": [
+                "CONFIG_BOARD_TYPE_LCDWIKI_ES3C28P=y"
+            ]
+        }
+    ]
+}
