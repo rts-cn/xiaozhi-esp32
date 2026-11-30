@@ -335,6 +335,25 @@ private:
             ->AdjustVolume(-10);
     }
 
+    // 笑脸区域盖一层透明可点区域，点一下即开始/结束对话
+    void InitializeEmojiTap() {
+        DisplayLockGuard lock(display_);
+        lv_obj_t* tap = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(tap);
+        lv_obj_set_size(tap, 200, 200);
+        lv_obj_align(tap, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_clear_flag(tap, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(tap, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_bg_opa(tap, LV_OPA_TRANSP, 0);
+        lv_obj_add_event_cb(
+            tap,
+            [](lv_event_t* e) {
+                ESP_LOGI(TAG, "Emoji tapped: toggle chat state");
+                Application::GetInstance().ToggleChatState();
+            },
+            LV_EVENT_CLICKED, nullptr);
+    }
+
     // 调整音量时在屏幕上方弹出提示，1.5 秒后自动隐藏
     void ShowVolumeToast(int volume) {
         if (volume_toast_ == nullptr || volume_label_ == nullptr) {
@@ -445,6 +464,7 @@ public:
             DisplayLockGuard lock(display_);
             lv_display_set_rotation(lv_display_get_default(), LV_DISPLAY_ROTATION_270);
         }
+        InitializeEmojiTap();
         InitializeVolumeControls();
         InitializeButtons();
         InitializeTools();
