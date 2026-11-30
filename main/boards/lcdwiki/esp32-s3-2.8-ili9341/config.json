@@ -6,7 +6,8 @@
         {
             "name": "lcdwiki-es3c28p",
             "sdkconfig_append": [
-                "CONFIG_BOARD_TYPE_LCDWIKI_ES3C28P=y"
+                "CONFIG_BOARD_TYPE_LCDWIKI_ES3C28P=y",
+                "CONFIG_LV_FONT_MONTSERRAT_28=y"
             ]
         }
     ]
