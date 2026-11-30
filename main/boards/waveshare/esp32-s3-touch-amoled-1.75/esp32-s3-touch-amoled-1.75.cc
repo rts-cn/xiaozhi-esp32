@@ -330,6 +330,11 @@ public:
         InitializeSpi();
         InitializeDisplay();
         InitializeTouch();
+        // 整体逆时针旋转 90°（即顺时针 270°），LVGL 会一并旋转触摸输入坐标
+        {
+            DisplayLockGuard lock(display_);
+            lv_display_set_rotation(lv_display_get_default(), LV_DISPLAY_ROTATION_270);
+        }
         InitializeButtons();
         InitializeTools();
     }
