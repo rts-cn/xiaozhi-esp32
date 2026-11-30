@@ -150,6 +150,9 @@ private:
     CustomBacklight* backlight_;
     esp_io_expander_handle_t io_expander = NULL;
     PowerSaveTimer* power_save_timer_;
+    lv_obj_t* volume_toast_ = nullptr;
+    lv_obj_t* volume_label_ = nullptr;
+    lv_timer_t* volume_toast_timer_ = nullptr;
 
     void InitializePowerSaveTimer() {
         power_save_timer_ = new PowerSaveTimer(-1, 60, 300);
@@ -307,6 +310,113 @@ private:
         ESP_LOGI(TAG, "Touch panel initialized successfully");
     }
 
+    void AdjustVolume(int delta) {
+        auto codec = GetAudioCodec();
+        if (codec == nullptr) {
+            return;
+        }
+        int volume = codec->output_volume() + delta;
+        if (volume < 0) {
+            volume = 0;
+        } else if (volume > 100) {
+            volume = 100;
+        }
+        codec->SetOutputVolume(volume);
+        ShowVolumeToast(volume);
+    }
+
+    static void OnVolumeUpClicked(lv_event_t* e) {
+        static_cast<WaveshareEsp32s3TouchAMOLED1inch75*>(lv_event_get_user_data(e))
+            ->AdjustVolume(10);
+    }
+
+    static void OnVolumeDownClicked(lv_event_t* e) {
+        static_cast<WaveshareEsp32s3TouchAMOLED1inch75*>(lv_event_get_user_data(e))
+            ->AdjustVolume(-10);
+    }
+
+    // 调整音量时在屏幕上方弹出提示，1.5 秒后自动隐藏
+    void ShowVolumeToast(int volume) {
+        if (volume_toast_ == nullptr || volume_label_ == nullptr) {
+            return;
+        }
+        lv_label_set_text_fmt(volume_label_, LV_SYMBOL_VOLUME_MAX " %d", volume);
+        lv_obj_clear_flag(volume_toast_, LV_OBJ_FLAG_HIDDEN);
+        if (volume_toast_timer_ == nullptr) {
+            volume_toast_timer_ = lv_timer_create(
+                [](lv_timer_t* t) {
+                    auto* self = static_cast<WaveshareEsp32s3TouchAMOLED1inch75*>(
+                        lv_timer_get_user_data(t));
+                    if (self->volume_toast_ != nullptr) {
+                        lv_obj_add_flag(self->volume_toast_, LV_OBJ_FLAG_HIDDEN);
+                    }
+                    self->volume_toast_timer_ = nullptr;
+                    lv_timer_del(t);
+                },
+                1500, this);
+        } else {
+            lv_timer_reset(volume_toast_timer_);
+        }
+    }
+
+    // 笑脸正下方一排： − + ，音量数值用 toast 显示
+    void InitializeVolumeControls() {
+        DisplayLockGuard lock(display_);
+        auto codec = GetAudioCodec();
+        int volume = codec != nullptr ? codec->output_volume() : 70;
+
+        lv_obj_t* row = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_align(row, LV_ALIGN_CENTER, 0, 128);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(row, 8, 0);
+
+        auto create_button = [this](lv_obj_t* parent, const char* symbol,
+                                    lv_event_cb_t callback) {
+            lv_obj_t* btn = lv_button_create(parent);
+            lv_obj_set_size(btn, 56, 56);
+            lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(btn, lv_color_hex(0x1E1E1E), 0);
+            lv_obj_set_style_bg_opa(btn, LV_OPA_60, 0);
+            lv_obj_set_style_border_width(btn, 0, 0);
+            lv_obj_set_style_shadow_width(btn, 0, 0);
+            lv_obj_set_style_pad_all(btn, 0, 0);
+
+            lv_obj_t* label = lv_label_create(btn);
+            lv_label_set_text(label, symbol);
+            lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
+            lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), 0);
+            lv_obj_center(label);
+
+            lv_obj_add_event_cb(btn, callback, LV_EVENT_CLICKED, this);
+        };
+
+        create_button(row, LV_SYMBOL_MINUS, OnVolumeDownClicked);
+        create_button(row, LV_SYMBOL_PLUS, OnVolumeUpClicked);
+
+        volume_toast_ = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(volume_toast_);
+        lv_obj_set_size(volume_toast_, 160, 76);
+        lv_obj_align(volume_toast_, LV_ALIGN_CENTER, 0, -140);
+        lv_obj_set_style_bg_color(volume_toast_, lv_color_hex(0x1E1E1E), 0);
+        lv_obj_set_style_bg_opa(volume_toast_, LV_OPA_70, 0);
+        lv_obj_set_style_radius(volume_toast_, 24, 0);
+        lv_obj_clear_flag(volume_toast_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(volume_toast_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(volume_toast_, LV_OBJ_FLAG_HIDDEN);
+
+        volume_label_ = lv_label_create(volume_toast_);
+        lv_label_set_text_fmt(volume_label_, LV_SYMBOL_VOLUME_MAX " %d", volume);
+        lv_obj_set_style_text_font(volume_label_, &lv_font_montserrat_28, 0);
+        lv_obj_set_style_text_color(volume_label_, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_center(volume_label_);
+    }
+
     // 初始化工具
     void InitializeTools() {
         auto &mcp_server = McpServer::GetInstance();
@@ -335,6 +445,7 @@ public:
             DisplayLockGuard lock(display_);
             lv_display_set_rotation(lv_display_get_default(), LV_DISPLAY_ROTATION_270);
         }
+        InitializeVolumeControls();
         InitializeButtons();
         InitializeTools();
     }

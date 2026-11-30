@@ -9,7 +9,8 @@
                 "CONFIG_USE_WECHAT_MESSAGE_STYLE=n",
                 "CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75=y",
                 "CONFIG_USE_DEVICE_AEC=y",
-                "CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING=y"
+                "CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING=y",
+                "CONFIG_LV_FONT_MONTSERRAT_28=y"
             ]
         },
         {
