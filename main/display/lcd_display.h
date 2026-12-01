@@ -33,9 +33,11 @@ protected:
     esp_timer_handle_t preview_timer_ = nullptr;
     std::unique_ptr<LvglImage> preview_image_cached_ = nullptr;
     bool hide_subtitle_ = false;  // Control whether to hide chat messages/subtitles
+    int emoji_scale_percent_ = 100;  // Emoji render scale, 100 = 1x
 
     void InitializeLcdThemes();
     void ShowEmotion();
+    void ApplyEmojiScale();
     virtual bool Lock(int timeout_ms = 0) override;
     virtual void Unlock() override;
 
@@ -46,6 +48,7 @@ protected:
 
 public:
     ~LcdDisplay();
+    void ShiftContentVertically(int32_t dy);
     virtual bool SetEmotion(const char* emotion) override;
     virtual void SetChatMessage(const char* role, const char* content) override;
     virtual void RemoveChatMessage(const char* role, const char* content) override;
@@ -57,6 +60,12 @@ public:
 
     // Set whether to hide chat messages/subtitles
     virtual void SetHideSubtitle(bool hide) override;
+
+    /**
+     * Scale the emoji drawn in the middle of the screen, in percent (100 = original size).
+     * Can be called before SetupUI(): the value is applied once the emoji objects exist.
+     */
+    void SetEmojiScale(int percent);
 };
 
 // SPI LCD display
