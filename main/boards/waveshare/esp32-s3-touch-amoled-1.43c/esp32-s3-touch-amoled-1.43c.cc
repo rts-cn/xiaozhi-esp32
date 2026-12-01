@@ -11,7 +11,10 @@
 #include <driver/i2c_master.h>
 #include <driver/spi_common.h>
 #include <esp_lcd_panel_vendor.h>
+#include <esp_lcd_touch_cst816s.h>
+#include <esp_lcd_touch_ft5x06.h>
 #include <esp_log.h>
+#include <esp_lvgl_port.h>
 
 #define TAG "waveshare_s3_amoled_1_43c"
 
@@ -70,7 +73,10 @@ class CustomLcdDisplay : public SpiLcdDisplay {
         SpiLcdDisplay::SetupUI();
         DisplayLockGuard lock(this);
         lv_display_add_event_cb(display_, my_draw_event_cb, LV_EVENT_INVALIDATE_AREA, NULL);
-        lv_obj_invalidate(lv_screen_active());
+
+        // Shift the whole UI up, keeping the status bar in place: LVGL ignores
+        // translate on the screen object itself, so shift the other top-level children.
+        ShiftContentVertically(-84);
     }
 };
 
@@ -83,6 +89,9 @@ class CustomBoard : public WifiBoard {
     CustomLcdDisplay         *display_;
     lv_indev_t               *touch_indev           = NULL;
     i2c_master_dev_handle_t   disp_touch_dev_handle = NULL;
+    lv_obj_t                 *volume_toast_         = nullptr;
+    lv_obj_t                 *volume_label_         = nullptr;
+    lv_timer_t               *volume_toast_timer_   = nullptr;
 
     void InitializeI2c() {
         i2c_master_bus_config_t i2c_bus_cfg      = {};
@@ -162,6 +171,182 @@ class CustomBoard : public WifiBoard {
         display_ = new CustomLcdDisplay(io_handle, panel_handle, LCD_WIDTH, LCD_HEIGHT, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 
+    void InitializeTouch() {
+        esp_lcd_touch_config_t tp_cfg = {
+            .x_max = LCD_WIDTH - 1,
+            .y_max = LCD_HEIGHT - 1,
+            .rst_gpio_num = TP_RST_PIN,
+            .int_gpio_num = TP_INT_PIN,
+            .levels = {
+                .reset = 0,
+                .interrupt = 0,
+            },
+            .flags = {
+                // 面板在 CustomLcdDisplay 里做了 180° 旋转，触摸坐标同步镜像
+                .swap_xy = 0,
+                .mirror_x = 1,
+                .mirror_y = 1,
+            },
+        };
+
+        esp_lcd_touch_handle_t tp = nullptr;
+        esp_lcd_panel_io_handle_t tp_io_handle = nullptr;
+
+        esp_lcd_panel_io_i2c_config_t ft_cfg = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
+        ft_cfg.scl_speed_hz = 400 * 1000;
+        if (esp_lcd_new_panel_io_i2c(i2c_bus_, &ft_cfg, &tp_io_handle) == ESP_OK &&
+            esp_lcd_touch_new_i2c_ft5x06(tp_io_handle, &tp_cfg, &tp) == ESP_OK) {
+            ESP_LOGI(TAG, "Touch controller: FT5x06/FT3168");
+        } else {
+            esp_lcd_panel_io_i2c_config_t cst_cfg = {};
+            cst_cfg.dev_addr = ESP_LCD_TOUCH_IO_I2C_CST816S_ADDRESS;
+            cst_cfg.scl_speed_hz = 400 * 1000;
+            cst_cfg.control_phase_bytes = 1;
+            cst_cfg.dc_bit_offset = 0;
+            cst_cfg.lcd_cmd_bits = 8;
+            cst_cfg.lcd_param_bits = 0;
+            cst_cfg.flags.disable_control_phase = 1;
+            tp_io_handle = nullptr;
+            if (esp_lcd_new_panel_io_i2c(i2c_bus_, &cst_cfg, &tp_io_handle) == ESP_OK &&
+                esp_lcd_touch_new_i2c_cst816s(tp_io_handle, &tp_cfg, &tp) == ESP_OK) {
+                ESP_LOGI(TAG, "Touch controller: CST816x");
+            } else {
+                ESP_LOGW(TAG, "No supported touch controller found");
+                return;
+            }
+        }
+
+        const lvgl_port_touch_cfg_t touch_cfg = {
+            .disp = lv_display_get_default(),
+            .handle = tp,
+        };
+        lvgl_port_add_touch(&touch_cfg);
+        ESP_LOGI(TAG, "Touch panel initialized");
+    }
+
+    void AdjustVolume(int delta) {
+        auto codec = GetAudioCodec();
+        if (codec == nullptr) {
+            return;
+        }
+        int volume = codec->output_volume() + delta;
+        if (volume < 0) {
+            volume = 0;
+        } else if (volume > 100) {
+            volume = 100;
+        }
+        codec->SetOutputVolume(volume);
+        ShowVolumeToast(volume);
+    }
+
+    static void OnVolumeUpClicked(lv_event_t* e) {
+        static_cast<CustomBoard*>(lv_event_get_user_data(e))->AdjustVolume(10);
+    }
+
+    static void OnVolumeDownClicked(lv_event_t* e) {
+        static_cast<CustomBoard*>(lv_event_get_user_data(e))->AdjustVolume(-10);
+    }
+
+    // 调整音量时在屏幕上方弹出提示，1.5 秒后自动隐藏
+    void ShowVolumeToast(int volume) {
+        if (volume_toast_ == nullptr || volume_label_ == nullptr) {
+            return;
+        }
+        lv_label_set_text_fmt(volume_label_, LV_SYMBOL_VOLUME_MAX " %d", volume);
+        lv_obj_clear_flag(volume_toast_, LV_OBJ_FLAG_HIDDEN);
+        if (volume_toast_timer_ == nullptr) {
+            volume_toast_timer_ = lv_timer_create(
+                [](lv_timer_t* t) {
+                    auto* self = static_cast<CustomBoard*>(lv_timer_get_user_data(t));
+                    if (self->volume_toast_ != nullptr) {
+                        lv_obj_add_flag(self->volume_toast_, LV_OBJ_FLAG_HIDDEN);
+                    }
+                    self->volume_toast_timer_ = nullptr;
+                    lv_timer_del(t);
+                },
+                1500, this);
+        } else {
+            lv_timer_reset(volume_toast_timer_);
+        }
+    }
+
+    // 笑脸区域盖一层透明可点区域，点一下即开始/结束对话
+    void InitializeEmojiTap() {
+        DisplayLockGuard lock(display_);
+        lv_obj_t* tap = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(tap);
+        lv_obj_set_size(tap, 150, 150);
+        lv_obj_align(tap, LV_ALIGN_CENTER, 0, -110);
+        lv_obj_clear_flag(tap, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(tap, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_bg_opa(tap, LV_OPA_TRANSP, 0);
+        lv_obj_add_event_cb(
+            tap,
+            [](lv_event_t* e) {
+                ESP_LOGI(TAG, "Emoji tapped: toggle chat state");
+                Application::GetInstance().ToggleChatState();
+            },
+            LV_EVENT_CLICKED, nullptr);
+    }
+
+    // 笑脸正下方一排： − + ，音量数值用 toast 显示
+    void InitializeVolumeControls() {
+        DisplayLockGuard lock(display_);
+        auto codec = GetAudioCodec();
+        int volume = codec != nullptr ? codec->output_volume() : 70;
+
+        lv_obj_t* row = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_align(row, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(row, 44, 0);
+
+        auto create_button = [this](lv_obj_t* parent, const char* symbol,
+                                    lv_event_cb_t callback) {
+            lv_obj_t* btn = lv_button_create(parent);
+            lv_obj_set_size(btn, 56, 56);
+            lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(btn, lv_color_hex(0x1E1E1E), 0);
+            lv_obj_set_style_bg_opa(btn, LV_OPA_60, 0);
+            lv_obj_set_style_border_width(btn, 0, 0);
+            lv_obj_set_style_shadow_width(btn, 0, 0);
+            lv_obj_set_style_pad_all(btn, 0, 0);
+
+            lv_obj_t* label = lv_label_create(btn);
+            lv_label_set_text(label, symbol);
+            lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
+            lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), 0);
+            lv_obj_center(label);
+
+            lv_obj_add_event_cb(btn, callback, LV_EVENT_CLICKED, this);
+        };
+
+        create_button(row, LV_SYMBOL_MINUS, OnVolumeDownClicked);
+        create_button(row, LV_SYMBOL_PLUS, OnVolumeUpClicked);
+
+        volume_toast_ = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(volume_toast_);
+        lv_obj_set_size(volume_toast_, 160, 76);
+        lv_obj_align(volume_toast_, LV_ALIGN_CENTER, 0, -140);
+        lv_obj_set_style_bg_color(volume_toast_, lv_color_hex(0x1E1E1E), 0);
+        lv_obj_set_style_bg_opa(volume_toast_, LV_OPA_70, 0);
+        lv_obj_set_style_radius(volume_toast_, 24, 0);
+        lv_obj_clear_flag(volume_toast_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(volume_toast_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(volume_toast_, LV_OBJ_FLAG_HIDDEN);
+
+        volume_label_ = lv_label_create(volume_toast_);
+        lv_label_set_text_fmt(volume_label_, LV_SYMBOL_VOLUME_MAX " %d", volume);
+        lv_obj_set_style_text_font(volume_label_, &lv_font_montserrat_28, 0);
+        lv_obj_set_style_text_color(volume_label_, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_center(volume_label_);
+    }
+
     void InitializeTools() {
         auto &mcp_server = McpServer::GetInstance();
         mcp_server.AddTool("self.disp.setbacklight", "设置屏幕亮度", PropertyList({Property("level", kPropertyTypeInteger, 0, 255)}), [this](const PropertyList &properties) -> ReturnValue {
@@ -182,6 +367,11 @@ class CustomBoard : public WifiBoard {
         InitializeI2c();
         InitializeSpi();
         InitializeLcdDisplay();
+        display_->SetEmojiScale(200);
+        // 整体上移由 CustomLcdDisplay::SetupUI 平移屏幕子对象完成
+        InitializeTouch();
+        InitializeEmojiTap();
+        InitializeVolumeControls();
         InitializeButtons();
         InitializeTools();
     }
