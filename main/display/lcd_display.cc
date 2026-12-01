@@ -382,6 +382,58 @@ LcdDisplay::~LcdDisplay() {
 
 bool LcdDisplay::Lock(int timeout_ms) { return lvgl_port_lock(timeout_ms); }
 
+void LcdDisplay::ApplyEmojiScale() {
+    if (emoji_scale_percent_ <= 100) {
+        return;
+    }
+    const uint32_t scale = emoji_scale_percent_ * 256 / 100;
+
+    // Scale the image widget itself (size + content zoom) instead of using a widget
+    // transform: the ESP-IDF LVGL build clips transformed widgets to their original
+    // bounds, which cropped the enlarged emoji to its middle part.
+    if (emoji_image_ != nullptr) {
+        const void* src = lv_image_get_src(emoji_image_);
+        lv_image_header_t header;
+        if (src != nullptr && lv_image_decoder_get_info(src, &header) == LV_RESULT_OK &&
+            header.w > 0 && header.h > 0) {
+            lv_obj_set_size(emoji_image_,
+                            header.w * emoji_scale_percent_ / 100,
+                            header.h * emoji_scale_percent_ / 100);
+            lv_image_set_scale(emoji_image_, scale);
+            lv_obj_center(emoji_image_);
+        }
+    }
+
+    // The glyph fallback (e.g. the robot icon shown while booting) has no scalable
+    // image source, so leave it at its natural size - only real images are enlarged.
+}
+
+void LcdDisplay::SetEmojiScale(int percent) {
+    if (percent < 100) {
+        percent = 100;
+    }
+    DisplayLockGuard lock(this);
+    emoji_scale_percent_ = percent;
+    ApplyEmojiScale();
+}
+
+void LcdDisplay::ShiftContentVertically(int32_t dy) {
+    if (!setup_ui_called_) {
+        return;
+    }
+    DisplayLockGuard lock(this);
+    lv_obj_t* screen = lv_screen_active();
+    uint32_t child_count = lv_obj_get_child_count(screen);
+    for (uint32_t i = 0; i < child_count; i++) {
+        lv_obj_t* child = lv_obj_get_child(screen, i);
+        if (child == top_bar_ || child == status_bar_) {
+            continue;
+        }
+        lv_obj_set_style_translate_y(child, dy, 0);
+    }
+    lv_obj_invalidate(screen);
+}
+
 void LcdDisplay::Unlock() { lvgl_port_unlock(); }
 
 void LcdDisplay::ShowEmotion() {
@@ -555,6 +607,8 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_style_text_font(emoji_label_, large_icon_font, 0);
     lv_obj_set_style_text_color(emoji_label_, lvgl_theme->text_color(), 0);
     lv_label_set_text(emoji_label_, MATERIAL_SYMBOLS_ROBOT_2);
+
+    ApplyEmojiScale();
 }
 #if CONFIG_IDF_TARGET_ESP32P4
 #define MAX_MESSAGES 40
@@ -947,6 +1001,8 @@ void LcdDisplay::SetupUI() {
     lv_obj_center(emoji_image_);
     lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
 
+    ApplyEmojiScale();
+
     /* Middle layer: preview_image_ - centered display */
     preview_image_ = lv_image_create(screen);
     lv_obj_set_size(preview_image_, width_ / 2, height_ / 2);
@@ -1251,11 +1307,14 @@ bool LcdDisplay::SetEmotion(const char* emotion) {
 
         if (gif_controller_->IsLoaded()) {
             // Set up frame update callback
-            gif_controller_->SetFrameCallback(
-                [this]() { lv_image_set_src(emoji_image_, gif_controller_->image_dsc()); });
+            gif_controller_->SetFrameCallback([this]() {
+                lv_image_set_src(emoji_image_, gif_controller_->image_dsc());
+                ApplyEmojiScale();
+            });
 
             // Set initial frame and start animation
             lv_image_set_src(emoji_image_, gif_controller_->image_dsc());
+            ApplyEmojiScale();
             gif_controller_->Start();
 
             emotion_uses_image_ = true;
@@ -1270,6 +1329,7 @@ bool LcdDisplay::SetEmotion(const char* emotion) {
         }
     } else {
         lv_image_set_src(emoji_image_, image->image_dsc());
+        ApplyEmojiScale();
         emotion_uses_image_ = true;
         ShowEmotion();
         shown = true;
