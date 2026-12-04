@@ -1,0 +1,14 @@
+{
+    "type": "cherry-ai-dd",
+    "display_name": "CherryAI-DD",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "cherry-ai-dd",
+            "sdkconfig_append": [
+                "CONFIG_BOARD_TYPE_CHERRY_AI_DD=y",
+                "CONFIG_USE_DEVICE_AEC=y"
+            ]
+        }
+    ]
+}
