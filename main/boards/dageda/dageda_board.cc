@@ -79,6 +79,8 @@ public:
     }
 
     virtual AudioCodec* GetAudioCodec() override {
+        // 厂家确认本板硬件回采：ES7210 TDM slot1(物理 MIC3) 为喇叭回采通道
+        // 增益 24 dB 与原固件 CODEC_ADC_VOLUME_DB 保持一致
         static BoxAudioCodec audio_codec(
             codec_i2c_bus_,
             AUDIO_INPUT_SAMPLE_RATE,
@@ -91,7 +93,8 @@ public:
             AUDIO_CODEC_PA_PIN,
             AUDIO_CODEC_ES8311_ADDR,
             AUDIO_CODEC_ES7210_ADDR,
-            true);
+            true,
+            24.0f);
         return &audio_codec;
     }
 

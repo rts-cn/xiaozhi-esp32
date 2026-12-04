@@ -5,7 +5,8 @@
         {
             "name": "dageda",
             "sdkconfig_append": [
-                "CONFIG_BOARD_TYPE_DAGEDA=y"
+                "CONFIG_BOARD_TYPE_DAGEDA=y",
+                "CONFIG_USE_DEVICE_AEC=y"
             ]
         }
     ]
