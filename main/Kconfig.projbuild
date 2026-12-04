@@ -232,6 +232,9 @@ choice BOARD_TYPE
     config BOARD_TYPE_ESP32_S3_LCD_EV_BOARD_2
         bool "Espressif ESP32-S3-LCD-EV-Board-2"
         depends on IDF_TARGET_ESP32S3
+    config BOARD_TYPE_DAGEDA
+        bool "dageda (ESP32-S3-LCD-EV-Board v1.5, headless)"
+        depends on IDF_TARGET_ESP32S3
     config BOARD_TYPE_ESP32_S31_FUNCTION_COREBOARD_1
         bool "Espressif ESP32-S31-Function-CoreBoard-1"
         depends on IDF_TARGET_ESP32S31

@@ -1,0 +1,12 @@
+{
+    "type": "dageda",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "dageda",
+            "sdkconfig_append": [
+                "CONFIG_BOARD_TYPE_DAGEDA=y"
+            ]
+        }
+    ]
+}
