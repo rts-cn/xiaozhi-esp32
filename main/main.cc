@@ -8,6 +8,7 @@
 #include <freertos/task.h>
 
 #include "application.h"
+#include "board.h"
 
 #define TAG "main"
 
@@ -23,7 +24,10 @@ extern "C" void app_main(void)
     ESP_ERROR_CHECK(ret);
 
     // Initialize and run the application
-    auto& app = Application::GetInstance();
-    app.Initialize();
-    app.Run();  // This function runs the main event loop and never returns
+    auto& board = Board::GetInstance();
+    if (board.RunStartupShell()) {
+        auto& app = Application::GetInstance();
+        app.Initialize();
+        app.Run();  // This function runs the main event loop and never returns
+    }
 }

@@ -49,6 +49,19 @@ The `assets` partition stores:
 - `ota_1`: 3MB
 - `assets`: 2MB
 
+### 8MB Flash Devices with a badge store (`8m-ai-passport.csv`)
+- `nvs`: 16KB
+- `otadata`: 8KB
+- `phy_init`: 4KB
+- `ota_0`: 2.5MB
+- `ota_1`: 2.5MB
+- `assets`: 1408KB
+- `badge`: 1536KB (badge JPEGs, FoloToy AI Passport only)
+
+Shrinking `assets` here is only safe for boards whose asset set stays under
+1408KB; other 8MB boards must keep `8m.csv`, whose 1578KB default assets no
+longer fit in the badge variant.
+
 ### 16MB Flash Devices (`16m.csv`) - Standard
 - `nvs`: 16KB
 - `otadata`: 8KB
