@@ -164,6 +164,17 @@ public:
         volume_toast_ = toast;
     }
 
+    // CO5300 refreshes correctly only when the invalidated area is aligned to
+    // even coordinates; odd-aligned areas render text sheared/garbled. This is
+    // the same fix the other CO5300 (AMOLED) boards register.
+    static void rounder_event_cb(lv_event_t* e) {
+        auto* area = static_cast<lv_area_t*>(lv_event_get_param(e));
+        area->x1 = (area->x1 >> 1) << 1;
+        area->y1 = (area->y1 >> 1) << 1;
+        area->x2 = ((area->x2 >> 1) << 1) + 1;
+        area->y2 = ((area->y2 >> 1) << 1) + 1;
+    }
+
     void SetupUI() override {
         SpiLcdDisplay::SetupUI();
 
@@ -177,6 +188,8 @@ public:
         }
 
         DisplayLockGuard lock(this);
+        // CO5300 needs even-aligned invalidated areas (see rounder_event_cb).
+        lv_display_add_event_cb(display_, rounder_event_cb, LV_EVENT_INVALIDATE_AREA, nullptr);
         // Keep Wi-Fi, mute, and battery icons within the rounded-screen safe area.
         lv_obj_set_style_pad_left(top_bar_, DISPLAY_TOP_BAR_HORIZONTAL_INSET, 0);
         lv_obj_set_style_pad_right(top_bar_, DISPLAY_TOP_BAR_HORIZONTAL_INSET, 0);
