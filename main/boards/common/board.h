@@ -89,6 +89,11 @@ public:
     virtual void SetPowerSaveLevel(PowerSaveLevel level) = 0;
     virtual std::string GetBoardJson() = 0;
     virtual std::string GetDeviceStatusJson() = 0;
+
+    // Boards with their own startup UI (e.g. a badge shell) override this and
+    // return true only once the voice assistant should actually start. The
+    // default starts the assistant immediately.
+    virtual bool RunStartupShell() { return true; }
 };
 
 #define DECLARE_BOARD(BOARD_CLASS_NAME) \

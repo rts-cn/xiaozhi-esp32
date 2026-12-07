@@ -7,6 +7,7 @@
 #include "assets/lang_config.h"
 #include "cw2017_battery_monitor.h"
 #include "power_save_timer.h"
+#include "passport_shell.h"
 
 #include <atomic>
 
@@ -231,7 +232,10 @@ private:
     PassportAdcButton* adc_button_[kAdcButtonNum];
     adc_oneshot_unit_handle_t adc_handle_ = nullptr;
     LcdDisplay* display_;
+    PassportShell shell_;
+    bool shell_active_ = true;
     esp_lcd_panel_handle_t panel_ = nullptr;
+    esp_lcd_panel_io_handle_t panel_io_ = nullptr;
     Cw2017BatteryMonitor* battery_;
     // Board-owned handle for the terminal ES8311 suspend sequence. The codec has
     // its own handle through esp_codec_dev; this one is only used once the PCM
@@ -433,10 +437,12 @@ private:
         // work onto the main task so LVGL and codec access stay on one thread.
         auto up = adc_button_[kAdcButtonUp];
         up->OnClick([this]() {
+            if (shell_active_) { shell_.OnKey(0); return; }
             if (KeyEventsBlocked()) return;
             Application::GetInstance().Schedule([this]() { ChangeVolume(10); });
         });
         up->OnLongPress([this]() {
+            if (shell_active_) return;
             if (KeyEventsBlocked()) return;
             Application::GetInstance().Schedule([this]() {
                 GetAudioCodec()->SetOutputVolume(100);
@@ -446,10 +452,12 @@ private:
 
         auto down = adc_button_[kAdcButtonDown];
         down->OnClick([this]() {
+            if (shell_active_) { shell_.OnKey(1); return; }
             if (KeyEventsBlocked()) return;
             Application::GetInstance().Schedule([this]() { ChangeVolume(-10); });
         });
         down->OnLongPress([this]() {
+            if (shell_active_) return;
             if (KeyEventsBlocked()) return;
             Application::GetInstance().Schedule([this]() {
                 GetAudioCodec()->SetOutputVolume(0);
@@ -459,6 +467,7 @@ private:
 
         auto ok = adc_button_[kAdcButtonOk];
         ok->OnClick([this]() {
+            if (shell_active_) { shell_.OnKey(2); return; }
             if (KeyEventsBlocked()) return;
             Application::GetInstance().Schedule([this]() {
                 // Opening the audio channel with the network down would only
@@ -472,6 +481,16 @@ private:
                 }
                 ToggleChat();
             });
+        });
+        // Long-press OK returns to the badge: the shell runs on boot, so a
+        // restart lands back in badge mode. The assistant itself keeps OK
+        // (click) for toggle-chat and does not use a long press.
+        ok->OnLongPress([this]() {
+            if (shell_active_) {
+                return;
+            }
+            ESP_LOGI(TAG, "Long-press OK: restarting to badge");
+            Application::GetInstance().Schedule([]() { esp_restart(); });
         });
 
         // Cancel the idle countdown on press-down rather than on click, so a key
@@ -569,6 +588,7 @@ private:
         esp_lcd_panel_disp_on_off(panel, true);
 
         panel_ = panel;
+        panel_io_ = panel_io;
         display_ = new SpiLcdDisplay(panel_io, panel,
                                      DISPLAY_WIDTH, DISPLAY_HEIGHT,
                                      DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y,
@@ -1152,6 +1172,15 @@ public:
 
     virtual Display* GetDisplay() override {
         return display_;
+    }
+
+    // Boot into the badge shell; the assistant starts only when it is chosen in
+    // the shell's menu. Returns true so main() then runs the assistant.
+    bool RunStartupShell() override {
+        shell_.Attach(display_, panel_, panel_io_);
+        bool start = shell_.RunStartup();
+        shell_active_ = false;
+        return start;
     }
 
     virtual Backlight* GetBacklight() override {
