@@ -157,6 +157,13 @@ class MosaicoDisplay : public SpiLcdDisplay {
 public:
     using SpiLcdDisplay::SpiLcdDisplay;
 
+    // The board creates the volume row/toast before SetupUI(); hand them over so
+    // the display can line them up right under the emoji once it exists.
+    void SetVolumeControls(lv_obj_t* row, lv_obj_t* toast) {
+        volume_row_ = row;
+        volume_toast_ = toast;
+    }
+
     void SetupUI() override {
         SpiLcdDisplay::SetupUI();
 
@@ -173,6 +180,78 @@ public:
         // Keep Wi-Fi, mute, and battery icons within the rounded-screen safe area.
         lv_obj_set_style_pad_left(top_bar_, DISPLAY_TOP_BAR_HORIZONTAL_INSET, 0);
         lv_obj_set_style_pad_right(top_bar_, DISPLAY_TOP_BAR_HORIZONTAL_INSET, 0);
+
+        // Tap the emoji (image or boot glyph) to start or stop a conversation.
+        auto toggle_chat = [](lv_event_t*) {
+            ESP_LOGI(TAG, "Emoji tapped: toggle chat state");
+            Application::GetInstance().ToggleChatState();
+        };
+        if (emoji_image_ != nullptr) {
+            lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(emoji_image_, toggle_chat, LV_EVENT_CLICKED, nullptr);
+        }
+        if (emoji_label_ != nullptr) {
+            lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(emoji_label_, toggle_chat, LV_EVENT_CLICKED, nullptr);
+        }
+
+        AlignVolumeControls();
+
+        // Lift the smiley by one volume-button radius by moving its layout
+        // position (not a transform: this LVGL build clips transforms).
+        if (emoji_image_ != nullptr) {
+            lv_obj_align(emoji_image_, LV_ALIGN_TOP_MID, 0,
+                         EmojiTopY() - kVolumeButtonRadius);
+        }
+    }
+
+private:
+    static constexpr int kVolumeButtonHeight = 64;
+    static constexpr int kVolumeButtonRadius = kVolumeButtonHeight / 2;
+    static constexpr int kGap = 8;
+    // Move the volume row down half a button from its under-emoji position.
+    static constexpr int kVolumeDownShift = kVolumeButtonHeight / 2;
+
+    lv_obj_t* volume_row_ = nullptr;
+    lv_obj_t* volume_toast_ = nullptr;
+
+    // Y offset at which lcd_display places the emoji (aligned TOP_MID).
+    int EmojiTopY() {
+        auto* theme = static_cast<LvglTheme*>(current_theme_);
+        if (theme != nullptr) {
+            auto text_font = theme->text_font();
+            if (text_font && text_font->font() != nullptr) {
+                return text_font->font()->line_height + theme->spacing(8);
+            }
+        }
+        return 0;
+    }
+
+    // Place the volume row below the emoji, then push it down half a button.
+    void AlignVolumeControls() {
+        if (volume_row_ == nullptr) {
+            return;
+        }
+        const int emoji_top = EmojiTopY();
+        int emoji_height = 160;
+        auto* theme = static_cast<LvglTheme*>(current_theme_);
+        if (theme != nullptr) {
+            auto collection = theme->emoji_collection();
+            if (collection != nullptr) {
+                const LvglImage* image = collection->GetEmojiImage("neutral");
+                if (image != nullptr && image->image_dsc() != nullptr &&
+                    image->image_dsc()->header.h > 0) {
+                    emoji_height = image->image_dsc()->header.h;
+                }
+            }
+        }
+
+        const int row_y = emoji_top + emoji_height + kGap + kVolumeDownShift;
+        lv_obj_align(volume_row_, LV_ALIGN_TOP_MID, 0, row_y);
+        if (volume_toast_ != nullptr) {
+            lv_obj_align(volume_toast_, LV_ALIGN_TOP_MID, 0,
+                         row_y + kVolumeButtonHeight + kGap);
+        }
     }
 };
 
@@ -192,6 +271,9 @@ private:
     lv_point_t touch_point_{};
     lv_indev_state_t touch_state_ = LV_INDEV_STATE_RELEASED;
     bool touch_recovery_logged_ = false;
+    lv_obj_t* volume_toast_ = nullptr;
+    lv_obj_t* volume_label_ = nullptr;
+    lv_timer_t* volume_toast_timer_ = nullptr;
     EspVideo* camera_ = nullptr;
     bq27220_handle_t battery_ = nullptr;
 
@@ -307,6 +389,115 @@ private:
             }
             app.ToggleChatState();
         });
+    }
+
+    void AdjustVolume(int delta) {
+        auto codec = GetAudioCodec();
+        if (codec == nullptr) {
+            return;
+        }
+        int volume = codec->output_volume() + delta;
+        if (volume < 0) {
+            volume = 0;
+        } else if (volume > 100) {
+            volume = 100;
+        }
+        codec->SetOutputVolume(volume);
+        ShowVolumeToast(volume);
+    }
+
+    static void OnVolumeUpClicked(lv_event_t* e) {
+        static_cast<EspMosaicoBoard*>(lv_event_get_user_data(e))->AdjustVolume(10);
+    }
+
+    static void OnVolumeDownClicked(lv_event_t* e) {
+        static_cast<EspMosaicoBoard*>(lv_event_get_user_data(e))->AdjustVolume(-10);
+    }
+
+    // 调整音量时在屏幕上方弹出提示，1.5 秒后自动隐藏
+    void ShowVolumeToast(int volume) {
+        if (volume_toast_ == nullptr || volume_label_ == nullptr) {
+            return;
+        }
+        lv_label_set_text_fmt(volume_label_, LV_SYMBOL_VOLUME_MAX " %d", volume);
+        lv_obj_clear_flag(volume_toast_, LV_OBJ_FLAG_HIDDEN);
+        if (volume_toast_timer_ == nullptr) {
+            volume_toast_timer_ = lv_timer_create(
+                [](lv_timer_t* t) {
+                    auto* self = static_cast<EspMosaicoBoard*>(lv_timer_get_user_data(t));
+                    if (self->volume_toast_ != nullptr) {
+                        lv_obj_add_flag(self->volume_toast_, LV_OBJ_FLAG_HIDDEN);
+                    }
+                    self->volume_toast_timer_ = nullptr;
+                    lv_timer_del(t);
+                },
+                1500, this);
+        } else {
+            lv_timer_reset(volume_toast_timer_);
+        }
+    }
+
+    // 笑脸下方一排： − + ，音量数值用 toast 显示
+    void InitializeVolumeControls() {
+        DisplayLockGuard lock(display_);
+        auto codec = GetAudioCodec();
+        int volume = codec != nullptr ? codec->output_volume() : 70;
+
+        lv_obj_t* row = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 200);  // refined under the emoji in SetupUI()
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        // Spread the two buttons apart so the smiley above and the −/+ below form a
+        // triangle: wide enough to avoid mis-taps, close enough to read as one cluster.
+        lv_obj_set_style_pad_column(row, 96, 0);
+
+        auto create_button = [this](lv_obj_t* parent, const char* symbol,
+                                    lv_event_cb_t callback) {
+            lv_obj_t* btn = lv_button_create(parent);
+            lv_obj_set_size(btn, 64, 64);
+            lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(btn, lv_color_hex(0x1E1E1E), 0);
+            lv_obj_set_style_bg_opa(btn, LV_OPA_60, 0);
+            lv_obj_set_style_border_width(btn, 0, 0);
+            lv_obj_set_style_shadow_width(btn, 0, 0);
+            lv_obj_set_style_pad_all(btn, 0, 0);
+
+            lv_obj_t* label = lv_label_create(btn);
+            lv_label_set_text(label, symbol);
+            lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
+            lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), 0);
+            lv_obj_center(label);
+
+            lv_obj_add_event_cb(btn, callback, LV_EVENT_CLICKED, this);
+        };
+
+        create_button(row, LV_SYMBOL_MINUS, OnVolumeDownClicked);
+        create_button(row, LV_SYMBOL_PLUS, OnVolumeUpClicked);
+
+        volume_toast_ = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(volume_toast_);
+        lv_obj_set_size(volume_toast_, 160, 76);
+        lv_obj_align(volume_toast_, LV_ALIGN_TOP_MID, 0, 272);  // refined under the emoji in SetupUI()
+        lv_obj_set_style_bg_color(volume_toast_, lv_color_hex(0x1E1E1E), 0);
+        lv_obj_set_style_bg_opa(volume_toast_, LV_OPA_70, 0);
+        lv_obj_set_style_radius(volume_toast_, 24, 0);
+        lv_obj_clear_flag(volume_toast_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(volume_toast_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(volume_toast_, LV_OBJ_FLAG_HIDDEN);
+
+        volume_label_ = lv_label_create(volume_toast_);
+        lv_label_set_text_fmt(volume_label_, LV_SYMBOL_VOLUME_MAX " %d", volume);
+        lv_obj_set_style_text_font(volume_label_, &lv_font_montserrat_28, 0);
+        lv_obj_set_style_text_color(volume_label_, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_center(volume_label_);
+
+        // Let the display align the row/toast just below the emoji once SetupUI runs.
+        display_->SetVolumeControls(row, volume_toast_);
     }
 
     void InitializeDisplay() {
@@ -605,6 +796,7 @@ public:
         InitializeButtons();
         InitializeDisplay();
         InitializeTouch();
+        InitializeVolumeControls();
         InitializeCamera();
         InitializeTools();
     }
