@@ -1,0 +1,13 @@
+# ESP-IDF Partition Table
+# Name,   Type, SubType, Offset,  Size, Flags
+#
+# FoloToy AI Passport variant of 8m.csv: the OTA slots and the assets partition
+# are shrunk so a "badge" SPIFFS partition (full-resolution badge JPEGs) fits.
+# Other 8 MB boards keep the stock 8m.csv, whose 2 MB assets partition they need.
+nvs,      data, nvs,     0x9000,    0x4000,
+otadata,  data, ota,     0xd000,    0x2000,
+phy_init, data, phy,     0xf000,    0x1000,
+ota_0,    app,  ota_0,   0x20000,   0x280000,
+ota_1,    app,  ota_1,   ,          0x280000,
+assets,   data, spiffs,  0x520000,  0x160000,
+badge,    data, spiffs,  0x680000,  0x180000,

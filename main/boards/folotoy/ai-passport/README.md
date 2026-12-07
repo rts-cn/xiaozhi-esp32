@@ -30,6 +30,11 @@ python scripts/build.py folotoy/ai-passport --name ai-passport
 
 Outputs `build/merged-binary.bin` (8 MB flash, USB Serial/JTAG console).
 
+This board uses `partitions/v2/8m-ai-passport.csv` rather than the shared
+`8m.csv`: its OTA slots and assets partition are smaller so the `badge`
+SPIFFS partition fits. Boards that need the full 2 MB assets partition must
+keep using `8m.csv`.
+
 ## Controls
 
 The three physical keys map to XiaoZhi's voice-assistant actions:
