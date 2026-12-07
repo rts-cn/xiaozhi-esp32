@@ -1,0 +1,24 @@
+menuconfig USB_CDC_LOG
+    bool "Mirror logs to a USB CDC interface (debug)"
+    default n
+    depends on SOC_USB_OTG_SUPPORTED
+    help
+        Create a USB CDC-ACM device on the chip's native USB port and mirror
+        all ESP_LOG output to it, in addition to the primary console.
+
+        Useful on boards whose only USB port is the OTG connector and which
+        have no accessible UART for debug logs.
+
+        Requires CONFIG_TINYUSB_CDC_ENABLED as well.
+
+if USB_CDC_LOG
+
+config USB_CDC_LOG_DELAY_MS
+    int "Delay before initializing the USB CDC device (ms)"
+    range 0 30000
+    default 2000
+    help
+        Wait this long after boot before bringing up TinyUSB, so a failure in
+        the USB stack cannot block the application startup path.
+
+endif # USB_CDC_LOG

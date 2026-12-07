@@ -1248,6 +1248,7 @@ idf_component_register(SRCS ${SOURCES}
                         bt
                         fatfs
                         xiaozhi-fonts
+                        usb_cdc_log
                         ${MAIN_PRIV_REQUIRES_EXTRA}
                     )
 
