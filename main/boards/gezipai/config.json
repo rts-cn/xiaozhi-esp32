@@ -1,0 +1,13 @@
+{
+    "type": "gezipai",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "gezipai",
+            "sdkconfig_append": [
+                "CONFIG_ESP_CONSOLE_UART_DEFAULT=n",
+                "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y"
+            ]
+        }
+    ]
+}
