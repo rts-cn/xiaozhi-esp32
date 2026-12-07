@@ -1,0 +1,8 @@
+dependencies:
+  idf: ">=5.0"
+  espressif/esp_tinyusb:
+    version: "*"
+    # ESP32-C3/C6/C2/H2 only have USB-Serial-JTAG, no USB-OTG, so esp_tinyusb
+    # cannot build there; restrict the dependency to the OTG-capable targets.
+    rules:
+      - if: target in [esp32s2, esp32s3, esp32s31, esp32p4, esp32h4]
