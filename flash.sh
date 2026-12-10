@@ -14,7 +14,7 @@
 #   ./flash.sh upload badge 1.75           # 上传指定板型
 #   ./flash.sh upload --dest root@host:/path/ --dry-run
 #
-# 支持的板型: badge | 1.75 | 1.43c | 1.54 | 2.8 | dageda | mosaico
+# 支持的板型: badge | 1.75 | 1.43c | 1.54 | 2.8 | dageda | mosaico | cherryai
 # 上传产物: dist/xiaozhi-<板型>-<版本>.bin（应用/OTA 镜像）
 #           dist/xiaozhi-<板型>-<版本>-full.bin（整片镜像，仅 --full）
 # 参数: --port PORT | --erase | --build-only | --lang LOCALE
@@ -69,6 +69,9 @@ resolve_board() {
         mosaico|esp-mosaico|espressif/esp-mosaico)
             BOARD="espressif/esp-mosaico"
             NAME="esp-mosaico" ;;
+        cherryai|cherry|ai-2)
+            BOARD="cherryai"
+            NAME="cherryai" ;;
         *)
             return 1 ;;
     esac
@@ -128,8 +131,19 @@ build_one() {
     fi
     need_idf
     cd "$REPO_DIR"
-    echo "==> 编译 $NAME ($LANG_CODE)"
-    "$PYTHON" scripts/build.py "$BOARD" --name "$NAME" --language "$LANG_CODE"
+    case "$NAME" in
+        cherryai)
+            echo "==> 编译 $NAME ($LANG_CODE, 自定义唤醒词 您好小智)"
+            "$PYTHON" scripts/build.py "$BOARD" --name "$NAME" --language "$LANG_CODE" \
+                --wake-word custom \
+                --custom-wake-word "nin hao xiao zhi" \
+                --custom-wake-word-display "您好小智"
+            ;;
+        *)
+            echo "==> 编译 $NAME ($LANG_CODE)"
+            "$PYTHON" scripts/build.py "$BOARD" --name "$NAME" --language "$LANG_CODE"
+            ;;
+    esac
 
     printf '%s\n' "$NAME" > "$STAMP_FILE"
     mkdir -p "$DIST_DIR"
