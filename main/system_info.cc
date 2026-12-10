@@ -52,7 +52,10 @@ std::string SystemInfo::GetChipModelName() {
 
 std::string SystemInfo::GetUserAgent() {
     auto app_desc = esp_app_get_description();
-    auto user_agent = std::string(BOARD_NAME "/") + app_desc->version;
+    // BOARD_DISPLAY_NAME mirrors BOARD_NAME unless config.json sets a
+    // user-facing name (e.g. "CherryAI"). This string is also shown on the
+    // boot screen as "<board>/<version>".
+    auto user_agent = std::string(BOARD_DISPLAY_NAME "/") + app_desc->version;
     return user_agent;
 }
 

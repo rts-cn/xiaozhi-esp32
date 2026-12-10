@@ -1865,6 +1865,8 @@ class CliTests(unittest.TestCase):
             create_zip=False,
             language=None,
             wake_word=None,
+            custom_wake_word=None,
+            custom_wake_word_display=None,
             build_options=None,
             idf_version=(6, 0, 2),
         )

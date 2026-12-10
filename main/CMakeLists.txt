@@ -979,6 +979,11 @@ elseif(CONFIG_BOARD_TYPE_GEZIPAI)
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
     set(BUILTIN_ICON_FONT font_material_symbols_20_4)
     set(DEFAULT_EMOJI_COLLECTION noto-color-emoji_64)
+elseif(CONFIG_BOARD_TYPE_CHERRYAI)
+    set(BOARD_DIR "cherryai")
+    set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
+    set(BUILTIN_ICON_FONT font_material_symbols_20_4)
+    set(DEFAULT_EMOJI_COLLECTION noto-color-emoji_64)
 endif()
 
 if(NOT BOARD_DIR AND NOT CMAKE_BUILD_EARLY_EXPANSION)
@@ -992,6 +997,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BOARD_CONFIG_F
 # Prefer config.json and fall back to values derived from the full board directory.
 set(BOARD_TYPE "")
 set(BOARD_MANUFACTURER "")
+set(BOARD_DISPLAY_NAME "")
 if(EXISTS "${BOARD_CONFIG_FILE}")
     file(READ "${BOARD_CONFIG_FILE}" BOARD_CONFIG_JSON)
     string(REGEX MATCH "\"type\"[ \t\r\n]*:[ \t\r\n]*\"([^\"]+)\"" BOARD_TYPE_MATCH "${BOARD_CONFIG_JSON}")
@@ -1001,6 +1007,10 @@ if(EXISTS "${BOARD_CONFIG_FILE}")
     string(REGEX MATCH "\"manufacturer\"[ \t\r\n]*:[ \t\r\n]*\"([^\"]+)\"" BOARD_MANUFACTURER_MATCH "${BOARD_CONFIG_JSON}")
     if(BOARD_MANUFACTURER_MATCH)
         set(BOARD_MANUFACTURER "${CMAKE_MATCH_1}")
+    endif()
+    string(REGEX MATCH "\"display_name\"[ \t\r\n]*:[ \t\r\n]*\"([^\"]+)\"" BOARD_DISPLAY_NAME_MATCH "${BOARD_CONFIG_JSON}")
+    if(BOARD_DISPLAY_NAME_MATCH)
+        set(BOARD_DISPLAY_NAME "${CMAKE_MATCH_1}")
     endif()
 endif()
 if(NOT BOARD_TYPE)
@@ -1275,6 +1285,11 @@ endif()
 if(NOT BOARD_NAME)
     set(BOARD_NAME ${BOARD_TYPE})
 endif()
+# BOARD_DISPLAY_NAME is the user-facing name shown on screen (mixed case allowed);
+# BOARD_NAME/BOARD_TYPE stay lowercase because they are reported to the server.
+if(NOT BOARD_DISPLAY_NAME)
+    set(BOARD_DISPLAY_NAME ${BOARD_NAME})
+endif()
 if(NOT CMAKE_BUILD_EARLY_EXPANSION AND NOT BOARD_NAME MATCHES "^[a-z0-9.-]+$")
     message(FATAL_ERROR
         "Invalid BOARD_NAME '${BOARD_NAME}': only lowercase letters, digits, '.' and '-' are allowed"
@@ -1289,6 +1304,7 @@ set(TEXT_FONT_BPP "${CMAKE_MATCH_2}")
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_compile_definitions(${COMPONENT_LIB}
                         PRIVATE BOARD_TYPE=\"${BOARD_TYPE}\" BOARD_NAME=\"${BOARD_NAME}\"
+                        PRIVATE BOARD_DISPLAY_NAME=\"${BOARD_DISPLAY_NAME}\"
                         PRIVATE BOARD_MANUFACTURER=\"${BOARD_MANUFACTURER}\"
                         PRIVATE BUILTIN_TEXT_FONT=${BUILTIN_TEXT_FONT} BUILTIN_ICON_FONT=${BUILTIN_ICON_FONT}
                         PRIVATE TEXT_FONT_SIZE=${TEXT_FONT_SIZE} TEXT_FONT_BPP=${TEXT_FONT_BPP}

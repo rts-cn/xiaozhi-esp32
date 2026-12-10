@@ -295,7 +295,7 @@ def _print_wake_word_list(wake_words: list[dict[str, object]]) -> None:
             f"{str(item['model']):<{model_width}}  "
             f"{str(item['phrase']):<{phrase_width}}  {targets}"
         )
-    print("\nSpecial values: nihaoxiaozhi, hiesp, disabled")
+    print("\nSpecial values: nihaoxiaozhi, hiesp, custom, disabled")
 
 
 def _board_supports_wake_word(
@@ -328,6 +328,9 @@ def _board_supports_wake_word(
 def _wake_word_sdkconfig_options(
     wake_word: str,
     target: str,
+    language: str = "en-US",
+    custom_wake_word: Optional[str] = None,
+    custom_wake_word_display: Optional[str] = None,
 ) -> tuple[str, list[str], list[str]]:
     """Map a wake-word model to implementation and model Kconfig options."""
     normalized = wake_word.strip().casefold().replace("-", "_")
@@ -353,12 +356,40 @@ def _wake_word_sdkconfig_options(
         options.append("CONFIG_WAKE_WORD_DISABLED=y")
         return normalized, options, ["CONFIG_WAKE_WORD_DISABLED"]
 
+    # "custom" uses the MultiNet command model; the phrase is supplied as a
+    # build parameter so board presets never hard-code a wake word.
+    if normalized == "custom":
+        if target not in _AFE_WAKE_WORD_TARGETS:
+            raise ValueError(
+                "Custom wake word requires an ESP32-S3, ESP32-P4 or ESP32-S31 target"
+            )
+        command = (custom_wake_word or "").strip()
+        if not command:
+            raise ValueError(
+                "Custom wake word requires --custom-wake-word, for example "
+                "--custom-wake-word 'nin hao xiao zhi'"
+            )
+        display = (custom_wake_word_display or command).strip()
+        mn_symbol = (
+            "CONFIG_SR_MN_CN_MULTINET7_QUANT"
+            if language in {"zh-CN", "zh-TW"}
+            else "CONFIG_SR_MN_EN_MULTINET7_QUANT"
+        )
+        options.extend((
+            "CONFIG_USE_CUSTOM_WAKE_WORD=y",
+            f'CONFIG_CUSTOM_WAKE_WORD="{command}"',
+            f'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="{display}"',
+            f"{mn_symbol}=y",
+            "CONFIG_SEND_WAKE_WORD_DATA=y",
+        ))
+        return normalized, options, ["CONFIG_USE_CUSTOM_WAKE_WORD", mn_symbol]
+
     if target not in _ESP_WAKE_WORD_TARGETS | _AFE_WAKE_WORD_TARGETS:
         raise ValueError(f"Wake-word selection is not supported for target {target}")
     if not _WAKE_WORD_MODEL_PATTERN.fullmatch(normalized):
         raise ValueError(
             f"Invalid wake word {wake_word!r}. Use 'disabled', "
-            "'nihaoxiaozhi', 'hiesp', or an ESP-SR model name such as "
+            "'nihaoxiaozhi', 'hiesp', 'custom', or an ESP-SR model name such as "
             "'wn9_jarvis_tts'."
         )
     if target in _LITE_WAKE_WORD_TARGETS and not normalized.startswith("wn9s_"):
@@ -1551,6 +1582,8 @@ def build_board(
     create_zip: bool = False,
     language: Optional[str] = None,
     wake_word: Optional[str] = None,
+    custom_wake_word: Optional[str] = None,
+    custom_wake_word_display: Optional[str] = None,
     build_options: Optional[dict[str, object]] = None,
     idf_version: tuple[int, int, int] = (6, 0, 0),
 ) -> None:
@@ -1563,6 +1596,8 @@ def build_board(
         create_zip: package merged-binary.bin under releases/ when true
         language: optional locale such as zh-CN; defaults to en-US when omitted
         wake_word: optional model/alias; otherwise selected from language and board support
+        custom_wake_word: pinyin command used when wake_word is "custom"
+        custom_wake_word_display: greeting text for the custom wake word
         build_options: optional semantic, board-validated option values
     """
     cfg_path = _BOARDS_DIR / Path(board_type) / config_filename
@@ -1656,7 +1691,13 @@ def build_board(
             selected_wake_word,
             wake_word_options,
             wake_word_symbols,
-        ) = _wake_word_sdkconfig_options(requested_wake_word, target)
+        ) = _wake_word_sdkconfig_options(
+            requested_wake_word,
+            target,
+            selected_language,
+            custom_wake_word,
+            custom_wake_word_display,
+        )
         if selected_wake_word != "disabled" and not wake_word_supported:
             raise ValueError(
                 f"Wake-word detection is disabled or unsupported for {final_name!r}; "
@@ -1814,9 +1855,23 @@ def main(argv: Optional[list[str]] = None) -> None:
         metavar="MODEL",
         help=(
             "Wake-word model (for example wn9_jarvis_tts), "
-            "'nihaoxiaozhi', 'hiesp', or 'disabled'. Defaults to nihaoxiaozhi "
-            "for zh-CN/zh-TW and hiesp otherwise; disabled on unsupported boards"
+            "'nihaoxiaozhi', 'hiesp', 'custom' or 'disabled'. Defaults to "
+            "nihaoxiaozhi for zh-CN/zh-TW and hiesp otherwise. 'custom' "
+            "requires --custom-wake-word"
         ),
+    )
+    parser.add_argument(
+        "--custom-wake-word",
+        metavar="PINYIN",
+        help=(
+            "Pinyin command for --wake-word custom, for example "
+            "'nin hao xiao zhi'"
+        ),
+    )
+    parser.add_argument(
+        "--custom-wake-word-display",
+        metavar="TEXT",
+        help="Display and greeting text for the custom wake word",
     )
     parser.add_argument(
         "--build-options-json",
@@ -1999,6 +2054,8 @@ def main(argv: Optional[list[str]] = None) -> None:
             create_zip=args.zip,
             language=args.language,
             wake_word=args.wake_word,
+            custom_wake_word=args.custom_wake_word,
+            custom_wake_word_display=args.custom_wake_word_display,
             build_options=parsed_build_options,
             idf_version=idf_version,
         )
