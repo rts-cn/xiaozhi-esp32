@@ -1,0 +1,14 @@
+{
+    "type": "cherryai-2e",
+    "display_name": "CherryAI-2E",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "cherryai-2e",
+            "sdkconfig_append": [
+                "CONFIG_ESP_CONSOLE_UART_DEFAULT=n",
+                "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y"
+            ]
+        }
+    ]
+}

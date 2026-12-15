@@ -1963,6 +1963,8 @@ class CliTests(unittest.TestCase):
             language=None,
             wake_word=None,
             wake_word_display_name=None,
+            custom_wake_word=None,
+            custom_wake_word_display=None,
             build_options=None,
             idf_version=(6, 0, 2),
         )
