@@ -14,7 +14,7 @@
 #   ./flash.sh upload badge 1.75           # 上传指定板型
 #   ./flash.sh upload --dest root@host:/path/ --dry-run
 #
-# 支持的板型: badge | 1.75 | 1.43c | 1.54 | 2.8 | cherry-ai-dd | mosaico | cherryai
+# 支持的板型: badge | 1.75 | 1.43c | 1.54 | 2.8 | cherry-ai-dd | mosaico | cherryai | cherryai-2e
 # 上传产物: dist/xiaozhi-<板型>-<版本>.bin（应用/OTA 镜像）
 #           dist/xiaozhi-<板型>-<版本>-merged.bin（整片镜像，仅 --full）
 # 参数: --port PORT | --erase | --build-only | --lang LOCALE
@@ -72,6 +72,9 @@ resolve_board() {
         cherryai|cherry|ai-2)
             BOARD="cherryai"
             NAME="cherryai" ;;
+        cherryai-2e|cherry-2e|ai-2e)
+            BOARD="cherryai-2e"
+            NAME="cherryai-2e" ;;
         *)
             return 1 ;;
     esac
@@ -131,8 +134,17 @@ build_one() {
     fi
     need_idf
     cd "$REPO_DIR"
-    echo "==> 编译 $NAME ($LANG_CODE)"
-    "$PYTHON" scripts/build.py "$BOARD" --name "$NAME" --language "$LANG_CODE"
+    case "$NAME" in
+        cherryai-2e)
+            echo "==> 编译 $NAME ($LANG_CODE, 唤醒词 你好小智)"
+            "$PYTHON" scripts/build.py "$BOARD" --name "$NAME" --language "$LANG_CODE" \
+                --wake-word nihaoxiaozhi
+            ;;
+        *)
+            echo "==> 编译 $NAME ($LANG_CODE)"
+            "$PYTHON" scripts/build.py "$BOARD" --name "$NAME" --language "$LANG_CODE"
+            ;;
+    esac
 
     printf '%s\n' "$NAME" > "$STAMP_FILE"
     mkdir -p "$DIST_DIR"
