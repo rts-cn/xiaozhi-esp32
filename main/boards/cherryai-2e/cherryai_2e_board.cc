@@ -29,6 +29,42 @@
 LV_FONT_DECLARE(font_puhui_20_4);
 LV_FONT_DECLARE(font_awesome_20_4);
 
+// BoxAudioCodec enables the speaker PA whenever output is enabled. On this
+// board the 3.5mm jack and the speaker amp share the ES8311 line-out, so keep
+// the PA muted while a headphone is plugged in.
+class CherryAi2EAudioCodec : public BoxAudioCodec
+{
+public:
+    using BoxAudioCodec::BoxAudioCodec;
+
+    void SetHeadphoneInserted(bool inserted)
+    {
+        headphone_inserted_ = inserted;
+        ApplySpeakerMute();
+    }
+
+    void EnableOutput(bool enable) override
+    {
+        BoxAudioCodec::EnableOutput(enable);
+        ApplySpeakerMute();
+    }
+
+private:
+    bool headphone_inserted_ = false;
+
+    void ApplySpeakerMute()
+    {
+        if (headphone_inserted_)
+        {
+            gpio_set_level(AUDIO_CODEC_PA_PIN, 0);
+        }
+        else if (output_enabled())
+        {
+            gpio_set_level(AUDIO_CODEC_PA_PIN, 1);
+        }
+    }
+};
+
 class CherryAi2EBoard : public WifiBoard
 {
 private:
@@ -43,6 +79,9 @@ private:
     adc_cali_handle_t adc1_cali_handle_;
     bool adc_calibrated_;
     esp_timer_handle_t battery_timer_;
+    esp_timer_handle_t headphone_timer_;
+    CherryAi2EAudioCodec *audio_codec_ = nullptr;
+    bool headphone_inserted_ = false;
     int last_battery_voltage_;
     int last_battery_percentage_;
     bool led_on_ = false;
@@ -281,6 +320,55 @@ private:
         ESP_ERROR_CHECK(esp_timer_start_periodic(battery_timer_, 1000 * 1000)); // 微秒为单位
     }
 
+    static void HeadphoneTimerCallback(void *arg)
+    {
+        static_cast<CherryAi2EBoard *>(arg)->UpdateHeadphoneState();
+    }
+
+    void InitializeHeadphoneDetect()
+    {
+        gpio_config_t config = {
+            .pin_bit_mask = 1ULL << EARPHONE_CK_PIN,
+            .mode = GPIO_MODE_INPUT,
+            .pull_up_en = GPIO_PULLUP_ENABLE,
+            .pull_down_en = GPIO_PULLDOWN_DISABLE,
+            .intr_type = GPIO_INTR_DISABLE,
+        };
+        ESP_ERROR_CHECK(gpio_config(&config));
+
+        headphone_inserted_ = gpio_get_level(EARPHONE_CK_PIN) == 0;
+        ESP_LOGI(TAG, "EARPHONE_CK_PIN(IO%d) level=%d -> headphone %s",
+                 (int)EARPHONE_CK_PIN, gpio_get_level(EARPHONE_CK_PIN),
+                 headphone_inserted_ ? "inserted" : "not inserted");
+
+        esp_timer_create_args_t timer_args = {
+            .callback = &HeadphoneTimerCallback,
+            .arg = this,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "headphone_timer",
+            .skip_unhandled_events = true,
+        };
+        ESP_ERROR_CHECK(esp_timer_create(&timer_args, &headphone_timer_));
+        ESP_ERROR_CHECK(esp_timer_start_periodic(headphone_timer_, 100 * 1000));
+    }
+
+    void UpdateHeadphoneState()
+    {
+        bool inserted = gpio_get_level(EARPHONE_CK_PIN) == 0;
+        if (inserted == headphone_inserted_)
+        {
+            return;
+        }
+        headphone_inserted_ = inserted;
+        ESP_LOGI(TAG, "EARPHONE_CK_PIN(IO%d) level=%d -> headphone %s",
+                 (int)EARPHONE_CK_PIN, gpio_get_level(EARPHONE_CK_PIN),
+                 headphone_inserted_ ? "inserted" : "not inserted");
+        if (audio_codec_ != nullptr)
+        {
+            audio_codec_->SetHeadphoneInserted(headphone_inserted_);
+        }
+    }
+
     // 读取电池电压(mV)
     int ReadBatteryVoltage()
     {
@@ -350,6 +438,7 @@ public:
         ESP_ERROR_CHECK(gpio_config(&led_config));
         gpio_set_level(MODULE_4G_POWER_GPIO, 0);
 
+        InitializeHeadphoneDetect();
         InitializeCodecI2c();
         InitializeSpi();
         InitializeButtons();
@@ -371,6 +460,8 @@ public:
         // 停止定时器
         esp_timer_stop(battery_timer_);
         esp_timer_delete(battery_timer_);
+        esp_timer_stop(headphone_timer_);
+        esp_timer_delete(headphone_timer_);
 
         // 释放ADC资源
         ESP_ERROR_CHECK(adc_oneshot_del_unit(adc1_handle_));
@@ -396,7 +487,7 @@ public:
         // static Es8311AudioCodec audio_codec(codec_i2c_bus_, I2C_NUM_0, AUDIO_INPUT_SAMPLE_RATE, AUDIO_OUTPUT_SAMPLE_RATE,
         //                                     AUDIO_I2S_GPIO_MCLK, AUDIO_I2S_GPIO_BCLK, AUDIO_I2S_GPIO_WS, AUDIO_I2S_GPIO_DOUT, AUDIO_I2S_GPIO_DIN,
         //                                     AUDIO_CODEC_PA_PIN, AUDIO_CODEC_ES8311_ADDR, true);
-        static BoxAudioCodec audio_codec(
+        static CherryAi2EAudioCodec audio_codec(
             codec_i2c_bus_,
             AUDIO_INPUT_SAMPLE_RATE,
             AUDIO_OUTPUT_SAMPLE_RATE,
@@ -409,6 +500,8 @@ public:
             AUDIO_CODEC_ES8311_ADDR,
             AUDIO_CODEC_ES7210_ADDR,
             AUDIO_INPUT_REFERENCE);
+        audio_codec_ = &audio_codec;
+        audio_codec.SetHeadphoneInserted(headphone_inserted_);
         return &audio_codec;
     }
 
