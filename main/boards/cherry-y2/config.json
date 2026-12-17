@@ -1,0 +1,14 @@
+{
+    "type": "cherry-y2",
+    "display_name": "Cherry-Y2",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "cherry-y2",
+            "sdkconfig_append": [
+                "CONFIG_ESP_CONSOLE_UART_DEFAULT=n",
+                "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y"
+            ]
+        }
+    ]
+}

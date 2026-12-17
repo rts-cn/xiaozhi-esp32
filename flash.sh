@@ -14,7 +14,7 @@
 #   ./flash.sh upload badge 1.75           # 上传指定板型
 #   ./flash.sh upload --dest root@host:/path/ --dry-run
 #
-# 支持的板型: badge | 1.75 | 1.43c | 1.54 | 2.8 | cherry-ai-dd | mosaico | cherryai | cherryai-2e | taiji-pi-s3-pdm | taiji-pi-s3-std | zhengchen-1.54tft-wifi
+# 支持的板型: badge | 1.75 | 1.43c | 1.54 | 2.8 | cherry-ai-dd | mosaico | cherryai | cherryai-2e | cherry-y2 | taiji-pi-s3-pdm | taiji-pi-s3-std | zhengchen-1.54tft-wifi
 # 上传产物: dist/xiaozhi-<板型>-<版本>.bin（应用/OTA 镜像）
 #           dist/xiaozhi-<板型>-<版本>-merged.bin（整片镜像，仅 --full）
 # 参数: --port PORT | --erase | --build-only | --lang LOCALE
@@ -29,7 +29,7 @@ STAMP_FILE="$BUILD_DIR/.build-name"
 
 # "supported" 子命令覆盖的板型简称：已经在这台机器上实测过的板型。
 # 可用 FLASH_SUPPORTED 覆盖，例如 FLASH_SUPPORTED="badge 1.75"。
-SUPPORTED=${FLASH_SUPPORTED:-"badge 1.75 1.43c 1.54 2.8 cherry-ai-dd"}
+SUPPORTED=${FLASH_SUPPORTED:-"badge 1.75 1.43c 1.54 2.8 cherry-ai-dd cherry-y2"}
 
 LANG_CODE=zh-CN
 PORT=
@@ -75,6 +75,9 @@ resolve_board() {
         cherryai-2e|cherry-2e|ai-2e)
             BOARD="cherryai-2e"
             NAME="cherryai-2e" ;;
+        cherry-y2|yixing-y2|y2)
+            BOARD="cherry-y2"
+            NAME="cherry-y2" ;;
         taiji-pi-s3-pdm|taiji-pdm|taiji-pi-s3|taiji|taijipai)
             BOARD="taiji-pi-s3"
             NAME="taiji-pi-s3-pdm" ;;

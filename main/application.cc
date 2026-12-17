@@ -360,6 +360,11 @@ void Application::HandleNetworkDisconnectedEvent() {
 
 void Application::HandleActivationDoneEvent() {
     ESP_LOGI(TAG, "Activation done");
+    if (GetDeviceState() == kDeviceStateWifiConfiguring) {
+        ESP_LOGI(TAG, "Activation interrupted by WiFi config mode");
+        ota_.reset();
+        return;
+    }
 
     SystemInfo::PrintHeapStats();
     SetDeviceState(kDeviceStateIdle);
@@ -404,8 +409,10 @@ void Application::ActivationTask() {
     // Check for new firmware version
     CheckNewVersion();
 
-    // Initialize the protocol
-    InitializeProtocol();
+    // Initialize the protocol unless the user entered WiFi config mode
+    if (GetDeviceState() != kDeviceStateWifiConfiguring) {
+        InitializeProtocol();
+    }
 
     // Signal completion to main loop
     xEventGroupSetBits(event_group_, MAIN_EVENT_ACTIVATION_DONE);
@@ -485,11 +492,19 @@ void Application::CheckNewVersion() {
 
     auto& board = Board::GetInstance();
     while (true) {
+        if (GetDeviceState() == kDeviceStateWifiConfiguring) {
+            ESP_LOGI(TAG, "WiFi config mode requested, aborting version check");
+            return;
+        }
         auto display = board.GetDisplay();
         display->SetStatus(Lang::Strings::CHECKING_NEW_VERSION);
 
         auto check = ota_->CheckVersion();
         if (!check) {
+            if (GetDeviceState() == kDeviceStateWifiConfiguring) {
+                ESP_LOGI(TAG, "WiFi config mode requested, aborting version check");
+                return;
+            }
             retry_count++;
             if (retry_count >= MAX_RETRY) {
                 ESP_LOGE(TAG, "Too many retries, exit version check");
@@ -519,7 +534,8 @@ void Application::CheckNewVersion() {
                      retry_count, MAX_RETRY);
             for (int i = 0; i < retry_delay; i++) {
                 vTaskDelay(pdMS_TO_TICKS(1000));
-                if (GetDeviceState() == kDeviceStateIdle) {
+                if (GetDeviceState() == kDeviceStateIdle ||
+                    GetDeviceState() == kDeviceStateWifiConfiguring) {
                     break;
                 }
             }
