@@ -14,7 +14,7 @@
 #   ./flash.sh upload badge 1.75           # 上传指定板型
 #   ./flash.sh upload --dest root@host:/path/ --dry-run
 #
-# 支持的板型: badge | 1.75 | 1.43c | 1.54 | 2.8 | cherry-ai-dd | mosaico | cherryai | cherryai-2e | cherry-y2 | taiji-pi-s3-pdm | taiji-pi-s3-std | zhengchen-1.54tft-wifi
+# 支持的板型: badge | 1.75 | 1.43c | 1.54 | 2.8 | cherry-ai-dd | mosaico | cherryai | cherryai-2e | cherry-y2 | taiji-pi-s3-pdm | taiji-pi-s3-std | zhengchen-1.54tft-wifi | moji
 # 上传产物: dist/xiaozhi-<板型>-<版本>.bin（应用/OTA 镜像）
 #           dist/xiaozhi-<板型>-<版本>-merged.bin（整片镜像，仅 --full）
 # 参数: --port PORT | --erase | --build-only | --lang LOCALE
@@ -87,6 +87,9 @@ resolve_board() {
         zhengchen-1.54tft-wifi|zhengchen-1.54wifi|zhengchen-wifi)
             BOARD="zhengchen/1.54tft-wifi"
             NAME="zhengchen-1.54tft-wifi" ;;
+        moji|movecall-moji|movecall/moji-esp32s3|movecall-moji-esp32s3)
+            BOARD="movecall/moji-esp32s3"
+            NAME="movecall-moji-esp32s3" ;;
         *)
             return 1 ;;
     esac
