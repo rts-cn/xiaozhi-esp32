@@ -27,6 +27,14 @@ protected:
     void TryWifiConnect();
 
     /**
+     * Hook called after the WiFi manager has been initialized and before the
+     * first connection attempt / config-mode decision. Boards can override
+     * this for boot UI or pre-connect work without delaying WiFi initialization
+     * (so entering config mode during the window still works).
+     */
+    virtual void OnBeforeWifiConnect() {}
+
+    /**
      * Enter WiFi configuration mode
      */
     void StartWifiConfigMode();

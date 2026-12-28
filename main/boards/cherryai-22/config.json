@@ -1,0 +1,13 @@
+{
+    "type": "cherryai-22",
+    "display_name": "CherryAI-22",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "cherryai-22",
+            "sdkconfig_append": [
+                "CONFIG_USE_DEVICE_AEC=y"
+            ]
+        }
+    ]
+}

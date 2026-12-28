@@ -93,11 +93,24 @@ void WifiBoard::StartNetwork() {
         }
     });
 
+    // Allow the board to show boot info / do pre-connect work after the WiFi
+    // manager is initialized, so entering config mode during that window works.
+    OnBeforeWifiConnect();
+
     // Try to connect or enter config mode
     TryWifiConnect();
 }
 
 void WifiBoard::TryWifiConnect() {
+    // User may have already entered config mode (e.g. pressed the button during
+    // the board's boot splash). In that case do NOT start the station again:
+    // StartStation() would stop the config AP and reconnect the saved WiFi,
+    // kicking the device out of provisioning into activation/chat.
+    if (WifiManager::GetInstance().IsConfigMode()) {
+        ESP_LOGI(TAG, "Already in WiFi config mode, skip station connect");
+        return;
+    }
+
     auto& ssid_manager = SsidManager::GetInstance();
     bool have_ssid = !ssid_manager.GetSsidList().empty();
 
